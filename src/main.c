@@ -104,7 +104,9 @@ static int event_loop(block *const blocks, const unsigned short block_count,
         }
 
         for (unsigned short i = 0; i < watcher.active_block_count; ++i) {
-            (void)block_update(&blocks[watcher.active_blocks[i]]);
+            block *const block = &blocks[watcher.active_blocks[i]];
+            (void)block_update(block);
+            (void)block_execute_pending(block);
         }
 
         const bool has_status_changed = status_update(&status);

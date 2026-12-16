@@ -12,7 +12,27 @@
 #include <unistd.h>
 
 #include "config.h"
+#include "main.h"
 #include "util.h"
+
+static void ignore_signal(const int signal) { (void)signal; }
+
+// `pkill -RTMIN+n dwmblocks` also hits the forked children, because they have
+// the same name. The default action would kill them before they write their
+// output, and the block would wait for it forever. A handler is used instead
+// of SIG_IGN, since handlers are not inherited by the commands of the blocks.
+static int ignore_refresh_signals(void) {
+    struct sigaction action = {.sa_handler = ignore_signal,
+                               .sa_flags = SA_RESTART};
+    (void)sigemptyset(&action.sa_mask);
+
+    int status = sigaction(REFRESH_SIGNAL, &action, NULL);
+    for (int i = SIGRTMIN; i <= SIGRTMAX; ++i) {
+        status |= sigaction(i, &action, NULL);
+    }
+
+    return status;
+}
 
 block block_new(const char *const icon, const char *const command,
                 const unsigned int interval, const int signal) {
@@ -24,6 +44,7 @@ block block_new(const char *const icon, const char *const command,
 
         .output = {[0] = '\0'},
         .fork_pid = -1,
+        .pending_button = 0,
     };
 
     return block;
@@ -55,6 +76,10 @@ int block_deinit(block *const block) {
 int block_execute(block *const block, const uint8_t button) {
     // Ensure only one child process exists per block at an instance.
     if (block->fork_pid != -1) {
+        // Keep the last click, it is executed when the child is done.
+        if (button != 0) {
+            block->pending_button = button;
+        }
         return 0;
     }
 
@@ -69,6 +94,7 @@ int block_execute(block *const block, const uint8_t button) {
     if (block->fork_pid == 0) {
         const int write_fd = block->pipe[WRITE_END];
         int status = close(block->pipe[READ_END]);
+        status |= ignore_refresh_signals();
 
         // The signals handled through signalfd are blocked. Unblock them, or
         // every program a block starts inherits them blocked and ignores
@@ -152,4 +178,14 @@ int block_update(block *const block) {
     (void)strncpy(block->output, buffer, LEN(buffer));
 
     return 0;
+}
+
+int block_execute_pending(block *const block) {
+    const uint8_t button = block->pending_button;
+    if (button == 0 || block->fork_pid != -1) {
+        return 0;
+    }
+
+    block->pending_button = 0;
+    return block_execute(block, button);
 }

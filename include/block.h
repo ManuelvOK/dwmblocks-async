@@ -17,6 +17,7 @@ typedef struct {
     int pipe[PIPE_FD_COUNT];
     char output[MAX_BLOCK_OUTPUT_LENGTH * UTF8_MAX_BYTE_COUNT + 1];
     pid_t fork_pid;
+    uint8_t pending_button;  // clicked while the block was running, 0 if none
 } block;
 
 block block_new(const char *const icon, const char *const command,
@@ -25,5 +26,6 @@ int block_init(block *const block);
 int block_deinit(block *const block);
 int block_execute(block *const block, const uint8_t button);
 int block_update(block *const block);
+int block_execute_pending(block *const block);
 
 #endif  // BLOCK_H
